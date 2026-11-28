@@ -1,0 +1,5 @@
+# Runtime / local user state files
+msi_fans_saved_state.bin
+rgb_state.ini
+RgbControlAutoApply.xml
+*.zip

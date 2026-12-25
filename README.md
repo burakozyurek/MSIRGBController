@@ -22,8 +22,9 @@ Operates 100% independently of **MSI Center**, **Mystic Light**, **OpenRGB**, or
   - Because DDR4 RAM RGB chips use volatile SRAM and reset to rainbow at BIOS POST on cold boots/restarts, the tool includes a one-click **Boot / Logon / Wake Scheduled Task** (`RgbControlAutoApply`).
   - Applies your saved state (`rgb_state.ini`) at boot/logon/wake and exits immediately.
   - Once installed, standard user commands and `.bat` scripts trigger the elevated task via `schtasks /Run`, eliminating UAC prompts when toggling RAM RGB.
-- **GUI, System Tray & CLI in One Executable:**
-  - Run without arguments for a clean dark-themed WinForms control panel + System Tray icon, or pass CLI flags for instant headless scripting.
+- **Modern Dark RGB Lighting GUI, System Tray & CLI in One Executable:**
+  - Run **`open_gui.bat`** (or `RgbControlTool.exe` without arguments) for a dark-themed RGB control panel with a live color preview, hex input (`RRGGBB`), 9 quick color presets, brightness (`10%–100%`) & speed (`Low`/`Med`/`High`) sliders, and separate effect/mode dropdowns for Case Fans and RAM.
+  - Minimizes cleanly to the Windows System Tray or runs headlessly via CLI flags.
 
 ---
 
@@ -31,8 +32,8 @@ Operates 100% independently of **MSI Center**, **Mystic Light**, **OpenRGB**, or
 
 1. Download the latest release (`MSIRGBController-v1.0.0.zip` or `RgbControlTool.exe` + `PawnIOLib.dll`).
 2. *(Prerequisite for RAM SMBus control)* Ensure the signed [PawnIO](https://pawnio.eu/) driver is installed on your system (bundled automatically with tools like FanControl or LibreHardwareMonitor).
-3. Run **`enable_boot_persistence.bat`** (or check *"Keep RAM & Fan RGB state across PC restarts/wake"* in the GUI) once as Administrator to enable boot persistence and UAC-free RAM control.
-4. Use **`disable_rgb.bat`**, **`enable_rgb.bat`**, **`toggle_rgb.bat`**, or launch **`RgbControlTool.exe`**.
+3. Run **`enable_boot_persistence.bat`** (or check *"Keep state across PC restarts/wake"* in the GUI) once as Administrator to enable boot persistence and UAC-free RAM control.
+4. Launch **`open_gui.bat`** / **`RgbControlTool.exe`** for the full GUI, or use **`disable_rgb.bat`**, **`enable_rgb.bat`**, and **`toggle_rgb.bat`**.
 
 ---
 

@@ -565,89 +565,215 @@ namespace RgbControl
         }
     }
 
-    // =========================================================================
-    // 4. COMPACT GUI & SYSTEM TRAY + CLI DISPATCHER
+        // =========================================================================
+    // 4. MODERN DARK GUI & SYSTEM TRAY + CLI DISPATCHER
     // =========================================================================
     public class RgbForm : Form
     {
-        Label lblBanner, lblFans, lblRam;
+        Label lblBanner, lblFans, lblRam, lblBrightVal, lblSpeedVal;
+        Panel pnlPreview;
+        TextBox txtHex, txtLog;
+        ComboBox cmbFanMode, cmbRamMode;
+        TrackBar trkBright, trkSpeed;
         CheckBox chkOnboard, chkSave, chkBoot;
-        TextBox txtLog;
         NotifyIcon tray;
         IntPtr hOldIcon = IntPtr.Zero;
+        Color selectedColor = Color.FromArgb(0, 162, 255);
         bool allowExit, startMin, suppressCheck;
+
+        static readonly string[] FanModes = { "Off", "Static", "Breathing", "Flashing", "Double Flashing", "Lightning", "Rainbow", "Rainbow Wave" };
+        static readonly byte[] FanModeBytes = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x19, 0x1A };
+        static readonly string[] RamModes = { "Off", "Static", "Breathing", "Flashing", "Spectrum Cycle", "Rainbow" };
+        static readonly byte[] RamModeBytes = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05 };
 
         public RgbForm(bool minimized)
         {
             startMin = minimized;
-            Text = "Standalone RAM & Case Fan RGB Control"; Size = new Size(560, 502);
-            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(24, 26, 31); ForeColor = Color.FromArgb(235, 238, 245); Font = new Font("Segoe UI", 9.5f);
+            Text = "MSIRGBController — RGB Lighting GUI";
+            Size = new Size(580, 620);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(18, 20, 25);
+            ForeColor = Color.FromArgb(235, 238, 245);
+            Font = new Font("Segoe UI", 9.5f);
 
-            lblBanner = new Label { Location = new Point(16, 12), Size = new Size(512, 26), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+            lblBanner = new Label { Location = new Point(16, 12), Size = new Size(532, 26), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 8.75f, FontStyle.Bold) };
             Controls.Add(lblBanner);
 
-            var gMaster = AddGroup("Master Control (RAMs + Case Fans)", 16, 46, 512, 74);
-            gMaster.Controls.Add(AddBtn("DISABLE ALL RGB (OFF)", 14, 24, 210, 38, Color.FromArgb(150, 40, 45), () => Act("All", false, "Off", Color.Black)));
-            gMaster.Controls.Add(AddBtn("ENABLE ALL RGB (ON)", 236, 24, 210, 38, Color.FromArgb(35, 120, 70), () => Act("All", true, "Restore", Color.Empty)));
-            gMaster.Controls.Add(AddBtn("Refresh", 454, 24, 46, 38, Color.FromArgb(55, 60, 72), RefreshStatus));
+            // Master Quick Bar
+            var gMaster = AddGroup("Quick Master Control", 16, 46, 532, 68);
+            gMaster.Controls.Add(AddBtn("ALL OFF", 12, 22, 120, 34, Color.FromArgb(155, 42, 48), () => Act("All", false, "Off", Color.Black)));
+            gMaster.Controls.Add(AddBtn("ALL ON (Restore)", 140, 22, 138, 34, Color.FromArgb(35, 125, 72), () => Act("All", true, "Restore", selectedColor)));
+            gMaster.Controls.Add(AddBtn("APPLY TO BOTH", 286, 22, 138, 34, Color.FromArgb(45, 95, 175), ApplyCustomBoth));
+            gMaster.Controls.Add(AddBtn("Refresh", 432, 22, 86, 34, Color.FromArgb(52, 57, 68), RefreshStatus));
 
-            var gFans = AddGroup("Case Fans (MSI B550-A PRO JRAINBOW1 / JRAINBOW2 / JRGB1)", 16, 128, 512, 92);
-            lblFans = new Label { Location = new Point(14, 20), Size = new Size(484, 20), ForeColor = Color.FromArgb(180, 190, 210) };
-            gFans.Controls.AddRange(new Control[] {
-                lblFans,
-                AddBtn("Fans OFF", 14, 46, 108, 34, Color.FromArgb(120, 42, 48), () => Act("Fans", false, "Off", Color.Black)),
-                AddBtn("Fans ON (Restore)", 130, 46, 130, 34, Color.FromArgb(40, 105, 65), () => Act("Fans", true, "Restore", Color.Empty)),
-                AddBtn("Fans Rainbow", 268, 46, 112, 34, Color.FromArgb(60, 75, 135), () => Act("Fans", true, "Rainbow", Color.Empty)),
-                AddBtn("Pick Color...", 388, 46, 110, 34, Color.FromArgb(65, 70, 82), () => PickColor("Fans"))
+            // Color Picker & Swatches
+            var gColor = AddGroup("Color Selection", 16, 122, 532, 118);
+            pnlPreview = new Panel { Location = new Point(14, 24), Size = new Size(56, 42), BackColor = selectedColor, BorderStyle = BorderStyle.FixedSingle };
+            var lblHex = new Label { Text = "Hex:", Location = new Point(80, 34), Size = new Size(34, 22), ForeColor = Color.FromArgb(180, 190, 210) };
+            txtHex = new TextBox { Text = ToHex(selectedColor), Location = new Point(116, 32), Size = new Size(80, 24), BackColor = Color.FromArgb(28, 31, 38), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9.5f) };
+            txtHex.TextChanged += (s, e) => { byte r, g, b; if (TryHex(txtHex.Text, out r, out g, out b)) { selectedColor = Color.FromArgb(r, g, b); pnlPreview.BackColor = selectedColor; } };
+            gColor.Controls.AddRange(new Control[] {
+                pnlPreview, lblHex, txtHex,
+                AddBtn("Pick Custom Color...", 206, 28, 160, 32, Color.FromArgb(62, 68, 82), () => {
+                    using (var cd = new ColorDialog { FullOpen = true, Color = selectedColor })
+                        if (cd.ShowDialog(this) == DialogResult.OK) SetSelectedColor(cd.Color);
+                })
             });
 
-            var gRam = AddGroup("RAM Modules (DDR4 ENE SMBus via PawnIO)", 16, 228, 512, 92);
-            lblRam = new Label { Location = new Point(14, 20), Size = new Size(484, 20), ForeColor = Color.FromArgb(180, 190, 210) };
+            Color[] presets = {
+                Color.White, Color.FromArgb(255, 45, 45), Color.FromArgb(255, 130, 0), Color.FromArgb(255, 220, 0),
+                Color.FromArgb(30, 230, 90), Color.FromArgb(0, 215, 255), Color.FromArgb(40, 100, 255),
+                Color.FromArgb(165, 55, 255), Color.FromArgb(255, 0, 150)
+            };
+            for (int i = 0; i < presets.Length; i++)
+            {
+                Color pc = presets[i];
+                var sw = new Button { Location = new Point(14 + i * 56, 74), Size = new Size(48, 30), FlatStyle = FlatStyle.Flat, BackColor = pc, Cursor = Cursors.Hand };
+                sw.FlatAppearance.BorderColor = Color.FromArgb(90, 96, 110);
+                sw.Click += (s, e) => SetSelectedColor(pc);
+                gColor.Controls.Add(sw);
+            }
+
+            // Brightness & Speed
+            var gTuning = AddGroup("Brightness & Effect Speed (Case Fans)", 16, 248, 532, 82);
+            gTuning.Controls.Add(new Label { Text = "Brightness:", Location = new Point(14, 26), Size = new Size(78, 22), ForeColor = Color.FromArgb(185, 195, 215) });
+            trkBright = new TrackBar { Location = new Point(92, 20), Size = new Size(140, 30), Minimum = 1, Maximum = 10, Value = 10, TickStyle = TickStyle.None };
+            lblBrightVal = new Label { Text = "100%", Location = new Point(234, 26), Size = new Size(44, 22), ForeColor = Color.White };
+            trkBright.ValueChanged += (s, e) => lblBrightVal.Text = (trkBright.Value * 10) + "%";
+
+            gTuning.Controls.Add(new Label { Text = "Speed:", Location = new Point(290, 26), Size = new Size(48, 22), ForeColor = Color.FromArgb(185, 195, 215) });
+            trkSpeed = new TrackBar { Location = new Point(340, 20), Size = new Size(118, 30), Minimum = 0, Maximum = 2, Value = 1, TickStyle = TickStyle.None };
+            lblSpeedVal = new Label { Text = "Med", Location = new Point(462, 26), Size = new Size(52, 22), ForeColor = Color.White };
+            trkSpeed.ValueChanged += (s, e) => lblSpeedVal.Text = trkSpeed.Value == 0 ? "Low" : (trkSpeed.Value == 1 ? "Med" : "High");
+            gTuning.Controls.AddRange(new Control[] { trkBright, lblBrightVal, trkSpeed, lblSpeedVal });
+
+            // Case Fans Zone
+            var gFans = AddGroup("Case Fans & Motherboard (MSI B550-A PRO)", 16, 338, 532, 74);
+            lblFans = new Label { Location = new Point(14, 18), Size = new Size(504, 18), ForeColor = Color.FromArgb(170, 180, 200), Font = new Font("Segoe UI", 8.25f) };
+            cmbFanMode = new ComboBox { Location = new Point(14, 39), Size = new Size(160, 26), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(28, 31, 38), ForeColor = Color.White };
+            cmbFanMode.Items.AddRange(FanModes);
+            cmbFanMode.SelectedIndex = 7; // Rainbow Wave
+            gFans.Controls.AddRange(new Control[] {
+                lblFans, cmbFanMode,
+                AddBtn("Apply Fans", 184, 37, 110, 28, Color.FromArgb(45, 95, 175), ApplyFansCustom),
+                AddBtn("Fans OFF", 302, 37, 96, 28, Color.FromArgb(125, 42, 48), () => Act("Fans", false, "Off", Color.Black)),
+                AddBtn("Fans ON", 406, 37, 110, 28, Color.FromArgb(40, 110, 68), () => Act("Fans", true, "Restore", selectedColor))
+            });
+
+            // RAM Zone
+            var gRam = AddGroup("RAM Modules (DDR4 ENE SMBus via PawnIO)", 16, 420, 532, 74);
+            lblRam = new Label { Location = new Point(14, 18), Size = new Size(504, 18), ForeColor = Color.FromArgb(170, 180, 200), Font = new Font("Segoe UI", 8.25f) };
+            cmbRamMode = new ComboBox { Location = new Point(14, 39), Size = new Size(160, 26), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Color.FromArgb(28, 31, 38), ForeColor = Color.White };
+            cmbRamMode.Items.AddRange(RamModes);
+            cmbRamMode.SelectedIndex = 0; // Off
             gRam.Controls.AddRange(new Control[] {
-                lblRam,
-                AddBtn("RAM OFF", 14, 46, 108, 34, Color.FromArgb(120, 42, 48), () => Act("RAM", false, "Off", Color.Black)),
-                AddBtn("RAM Rainbow", 130, 46, 130, 34, Color.FromArgb(40, 105, 65), () => Act("RAM", true, "Rainbow", Color.Empty)),
-                AddBtn("Pick Color...", 268, 46, 112, 34, Color.FromArgb(65, 70, 82), () => PickColor("RAM")),
-                AddBtn(Win32.IsAdmin() ? "Rescan Bus" : "Elevate Admin", 388, 46, 110, 34, Color.FromArgb(95, 75, 35), () => {
+                lblRam, cmbRamMode,
+                AddBtn("Apply RAM", 184, 37, 110, 28, Color.FromArgb(45, 95, 175), ApplyRamCustom),
+                AddBtn("RAM OFF", 302, 37, 96, 28, Color.FromArgb(125, 42, 48), () => Act("RAM", false, "Off", Color.Black)),
+                AddBtn(Win32.IsAdmin() ? "Rescan" : "Elevate", 406, 37, 110, 28, Color.FromArgb(95, 75, 35), () => {
                     if (!Win32.IsAdmin() && Win32.RunAsAdmin("")) { allowExit = true; Application.Exit(); } else RefreshStatus();
                 })
             });
 
-            chkOnboard = new CheckBox { Location = new Point(20, 326), Size = new Size(270, 22), Text = "Also include motherboard onboard LEDs", Checked = RgbState.Load().IncludeOnboard };
-            chkSave = new CheckBox { Location = new Point(300, 326), Size = new Size(225, 22), Text = "Persist state to MCU flash (BIOS)", Checked = true };
-            chkBoot = new CheckBox { Location = new Point(20, 352), Size = new Size(508, 22), Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = Color.FromArgb(140, 230, 175), Text = "Keep RAM & Fan RGB state across PC restarts/wake (One-shot boot task, 0 background usage)" };
+            // Options
+            var stInit = RgbState.Load();
+            chkOnboard = new CheckBox { Location = new Point(20, 502), Size = new Size(260, 20), Text = "Include motherboard onboard LEDs", Checked = stInit.IncludeOnboard };
+            chkSave = new CheckBox { Location = new Point(296, 502), Size = new Size(245, 20), Text = "Persist state to MCU flash (BIOS)", Checked = true };
+            chkBoot = new CheckBox { Location = new Point(20, 524), Size = new Size(525, 20), Font = new Font("Segoe UI", 8.75f, FontStyle.Bold), ForeColor = Color.FromArgb(140, 230, 175), Text = "Keep state across PC restarts/wake (One-shot boot task, 0 background usage)" };
             chkBoot.CheckedChanged += (s, e) => {
                 if (suppressCheck) return;
                 if (!Win32.IsAdmin()) { Win32.RunAsAdmin(chkBoot.Checked ? "install-startup" : "remove-startup"); Thread.Sleep(1200); }
                 else { string m; Log(chkBoot.Checked ? (BootTask.Install(out m) ? "[OK] " + m : "[ERR] " + m) : (BootTask.Remove(out m) ? "[OK] " + m : "[ERR] " + m)); }
                 RefreshStatus();
             };
-            txtLog = new TextBox { Location = new Point(16, 382), Size = new Size(512, 68), Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(16, 18, 22), ForeColor = Color.FromArgb(170, 215, 185), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.5f) };
+
+            txtLog = new TextBox { Location = new Point(16, 548), Size = new Size(532, 26), ReadOnly = true, BackColor = Color.FromArgb(12, 14, 18), ForeColor = Color.FromArgb(165, 220, 185), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.5f) };
             Controls.AddRange(new Control[] { chkOnboard, chkSave, chkBoot, txtLog });
 
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open RGB Control Panel", null, (s, e) => { Show(); WindowState = FormWindowState.Normal; Activate(); RefreshStatus(); }).Font = new Font(menu.Font, FontStyle.Bold);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Disable All RGB (RAM + Fans OFF)", null, (s, e) => Act("All", false, "Off", Color.Black));
-            menu.Items.Add("Enable All RGB (RAM + Fans ON)", null, (s, e) => Act("All", true, "Restore", Color.Empty));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Case Fans Only: OFF", null, (s, e) => Act("Fans", false, "Off", Color.Black));
-            menu.Items.Add("Case Fans Only: ON", null, (s, e) => Act("Fans", true, "Restore", Color.Empty));
-            menu.Items.Add("RAM Only: OFF", null, (s, e) => Act("RAM", false, "Off", Color.Black));
-            menu.Items.Add("RAM Only: ON (Rainbow)", null, (s, e) => Act("RAM", true, "Rainbow", Color.Empty));
+            menu.Items.Add("Disable All RGB (OFF)", null, (s, e) => Act("All", false, "Off", Color.Black));
+            menu.Items.Add("Enable All RGB (ON)", null, (s, e) => Act("All", true, "Restore", selectedColor));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, (s, e) => { allowExit = true; tray.Visible = false; Application.Exit(); });
 
-            tray = new NotifyIcon { Text = "RAM & Case Fan RGB Controller", ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Text = "MSIRGBController", ContextMenuStrip = menu, Visible = true };
             tray.DoubleClick += (s, e) => { Show(); WindowState = FormWindowState.Normal; Activate(); RefreshStatus(); };
             RefreshStatus();
         }
 
-        GroupBox AddGroup(string t, int x, int y, int w, int h) { var g = new GroupBox { Text = t, Location = new Point(x, y), Size = new Size(w, h), ForeColor = Color.FromArgb(220, 225, 235) }; Controls.Add(g); return g; }
-        Button AddBtn(string t, int x, int y, int w, int h, Color bg, Action onClick) { var b = new Button { Text = t, Location = new Point(x, y), Size = new Size(w, h), FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = Color.White, Font = new Font("Segoe UI", 8.75f, FontStyle.Bold), Cursor = Cursors.Hand }; b.FlatAppearance.BorderColor = Color.FromArgb(80, 85, 98); b.Click += (s, e) => onClick(); return b; }
-        void Log(string m) { if (txtLog != null) txtLog.AppendText("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + m + Environment.NewLine); }
-        void PickColor(string target) { using (var cd = new ColorDialog { FullOpen = true, Color = Color.FromArgb(255, 0, 120) }) if (cd.ShowDialog(this) == DialogResult.OK) Act(target, true, "Static", cd.Color); }
+        static string ToHex(Color c) { return string.Format("{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
+        static bool TryHex(string h, out byte r, out byte g, out byte b)
+        {
+            r = g = b = 0; h = (h ?? "").Trim().TrimStart('#');
+            if (h.Length != 6) return false;
+            try { r = Convert.ToByte(h.Substring(0, 2), 16); g = Convert.ToByte(h.Substring(2, 2), 16); b = Convert.ToByte(h.Substring(4, 2), 16); return true; }
+            catch { return false; }
+        }
+        void SetSelectedColor(Color c) { selectedColor = c; pnlPreview.BackColor = c; txtHex.Text = ToHex(c); }
+        GroupBox AddGroup(string t, int x, int y, int w, int h) { var g = new GroupBox { Text = t, Location = new Point(x, y), Size = new Size(w, h), ForeColor = Color.FromArgb(215, 222, 235) }; Controls.Add(g); return g; }
+        Button AddBtn(string t, int x, int y, int w, int h, Color bg, Action onClick) { var b = new Button { Text = t, Location = new Point(x, y), Size = new Size(w, h), FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = Color.White, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Cursor = Cursors.Hand }; b.FlatAppearance.BorderColor = Color.FromArgb(75, 82, 96); b.Click += (s, e) => onClick(); return b; }
+        void Log(string m) { if (txtLog != null) txtLog.Text = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + m; }
+
+        void ApplyCustomBoth() { ApplyFansCustom(); ApplyRamCustom(); }
+
+        void ApplyFansCustom()
+        {
+            int idx = Math.Max(0, cmbFanMode.SelectedIndex);
+            string modeName = FanModes[idx];
+            if (idx == 0) { Act("Fans", false, "Off", Color.Black); return; }
+            if (idx == 7) { Act("Fans", true, "Rainbow", selectedColor); return; }
+            if (idx == 1) { Act("Fans", true, "Static", selectedColor); return; }
+
+            // Direct mode byte write with brightness & speed
+            string err; byte[] cur = MsiHid.Read185(out err);
+            if (cur == null) { Log("[ERR] " + err); return; }
+            byte mode = FanModeBytes[idx], br = (byte)trkBright.Value, spd = (byte)trkSpeed.Value;
+            byte flags = (byte)(((br & 0x1F) << 2) | (spd & 0x03));
+            byte r = selectedColor.R, g = selectedColor.G, b = selectedColor.B;
+            bool custom = (idx != 6); // Rainbow uses preset spectrum
+            int[] offsets = chkOnboard.Checked
+                ? new[] { MsiHid.OFF_JRGB1, MsiHid.OFF_JRAINBOW1, MsiHid.OFF_JRAINBOW2, MsiHid.OFF_JRGB2, MsiHid.OFF_ONBOARD0 }
+                : new[] { MsiHid.OFF_JRGB1, MsiHid.OFF_JRAINBOW1, MsiHid.OFF_JRAINBOW2, MsiHid.OFF_JRGB2 };
+            foreach (int o in offsets)
+            {
+                byte rr = (o == MsiHid.OFF_JRAINBOW2) ? (byte)(r & 0xFC) : r;
+                byte gg = (o == MsiHid.OFF_JRAINBOW2) ? (byte)(g & 0xFC) : g;
+                byte bb = (o == MsiHid.OFF_JRAINBOW2) ? (byte)(b & 0xFC) : b;
+                cur[o] = mode; cur[o + 1] = rr; cur[o + 2] = gg; cur[o + 3] = bb; cur[o + 4] = flags;
+                cur[o + 5] = rr; cur[o + 6] = gg; cur[o + 7] = bb; cur[o + 8] = custom ? (byte)0x80 : (byte)0x00; cur[o + 9] = 0;
+            }
+            bool ok = MsiHid.Write185(cur, chkSave.Checked, out err);
+            Log(ok ? "[OK] Case Fans set to " + modeName + " (#" + ToHex(selectedColor) + ", " + (br * 10) + "%)." : "[ERR] " + err);
+            RefreshStatus();
+        }
+
+        void ApplyRamCustom()
+        {
+            int idx = Math.Max(0, cmbRamMode.SelectedIndex);
+            byte modeByte = RamModeBytes[idx];
+            string modeName = RamModes[idx];
+            var st = RgbState.Load();
+            st.RamMode = idx == 0 ? "Off" : (idx == 1 ? "Static" : "Rainbow");
+            st.RamColor = ToHex(selectedColor);
+            st.Save();
+
+            if (!Win32.IsAdmin())
+            {
+                if (BootTask.IsInstalled() && BootTask.TriggerNow()) Log("[OK] Triggered elevated task for RAM (" + modeName + ").");
+                else { Log("[WARN] Elevating for RAM SMBus..."); Win32.RunAsAdmin(idx == 0 ? "ram-off" : (idx == 1 ? "ram-color " + ToHex(selectedColor) : "ram-on")); }
+            }
+            else
+            {
+                string m;
+                bool ok = RamSmbus.SetLighting(modeByte, selectedColor.R, selectedColor.G, selectedColor.B, chkSave.Checked, out m);
+                Log((ok ? "[OK] " : "[ERR] ") + m);
+            }
+            RefreshStatus();
+        }
 
         protected override void SetVisibleCore(bool value) { if (startMin) { startMin = false; base.SetVisibleCore(false); return; } base.SetVisibleCore(value); }
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -664,20 +790,20 @@ namespace RgbControl
             var st = RgbState.Load();
             suppressCheck = true; chkBoot.Checked = task; suppressCheck = false;
 
-            lblBanner.Text = adm ? " [Administrator Mode] Direct USB HID (Case Fans) + SMBus/PawnIO (RAM) Active"
-                : (task ? " [UAC-Free Mode] Direct USB HID (Fans) + Elevated Task (RAM & Boot Persistence) Active"
-                        : " [Standard User] Enable 'Keep RAM & Fan RGB state across PC restarts' below.");
-            lblBanner.BackColor = adm ? Color.FromArgb(28, 68, 45) : (task ? Color.FromArgb(28, 62, 78) : Color.FromArgb(80, 58, 20));
+            lblBanner.Text = adm ? " [Administrator] Direct USB HID (Case Fans) + SMBus/PawnIO (RAM) Ready"
+                : (task ? " [UAC-Free Mode] Fans (HID) + Elevated Task (RAM & Boot Persistence) Ready"
+                        : " [Standard User] Check 'Keep state across PC restarts' for UAC-free RAM control.");
+            lblBanner.BackColor = adm ? Color.FromArgb(24, 64, 42) : (task ? Color.FromArgb(26, 58, 76) : Color.FromArgb(78, 56, 20));
             lblBanner.ForeColor = adm ? Color.FromArgb(130, 240, 165) : (task ? Color.FromArgb(135, 225, 255) : Color.FromArgb(255, 215, 110));
 
             string err; byte[] pkt = MsiHid.Read185(out err);
             bool fansOn = MsiHid.AreFansOn(pkt);
             lblFans.Text = MsiHid.GetStatus();
-            lblRam.Text = adm ? RamSmbus.GetStatus() : string.Format("RAM Desired State: {0} | Boot Persistence Task: {1}", st.RamMode.ToUpperInvariant(), task ? "ACTIVE (UAC-Free)" : "Not Installed");
+            lblRam.Text = adm ? RamSmbus.GetStatus() : string.Format("Saved RAM State: {0} | Boot Task: {1}", st.RamMode.ToUpperInvariant(), task ? "ACTIVE (UAC-Free)" : "Not Installed");
 
             using (var bmp = new Bitmap(16, 16))
             using (var g = Graphics.FromImage(bmp))
-            using (var b = new SolidBrush((fansOn || !st.RamMode.Equals("Off", StringComparison.OrdinalIgnoreCase)) ? Color.FromArgb(40, 220, 110) : Color.FromArgb(110, 115, 125)))
+            using (var b = new SolidBrush((fansOn || !st.RamMode.Equals("Off", StringComparison.OrdinalIgnoreCase)) ? selectedColor : Color.FromArgb(110, 115, 125)))
             using (var p = new Pen(Color.White, 1f))
             {
                 g.FillEllipse(b, 2, 2, 12, 12); g.DrawEllipse(p, 2, 2, 12, 12);
@@ -692,8 +818,8 @@ namespace RgbControl
         {
             bool onb = chkOnboard.Checked, save = chkSave.Checked;
             var st = RgbState.Load(); st.IncludeOnboard = onb;
-            if (target != "RAM") { st.FansMode = !on ? "Off" : mode; if (mode == "Static") st.FansColor = string.Format("{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
-            if (target != "Fans") { st.RamMode = !on ? "Off" : (mode == "Static" ? "Static" : "Rainbow"); if (mode == "Static") st.RamColor = string.Format("{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
+            if (target != "RAM") { st.FansMode = !on ? "Off" : mode; if (mode == "Static") st.FansColor = ToHex(c); }
+            if (target != "Fans") { st.RamMode = !on ? "Off" : (mode == "Static" ? "Static" : "Rainbow"); if (mode == "Static") st.RamColor = ToHex(c); }
             st.Save();
 
             if (target != "RAM")
@@ -708,8 +834,8 @@ namespace RgbControl
             {
                 if (!Win32.IsAdmin())
                 {
-                    if (BootTask.IsInstalled() && BootTask.TriggerNow()) Log("[OK] Triggered elevated task to apply RAM state (" + st.RamMode + ") without UAC.");
-                    else { Log("[WARN] Elevating for RAM SMBus..."); Win32.RunAsAdmin(!on ? "ram-off" : (mode == "Static" ? string.Format("ram-color {0:X2}{1:X2}{2:X2}", c.R, c.G, c.B) : "ram-on")); }
+                    if (BootTask.IsInstalled() && BootTask.TriggerNow()) Log("[OK] Triggered elevated task for RAM (" + st.RamMode + ").");
+                    else { Log("[WARN] Elevating for RAM SMBus..."); Win32.RunAsAdmin(!on ? "ram-off" : (mode == "Static" ? "ram-color " + ToHex(c) : "ram-on")); }
                 }
                 else
                 {
